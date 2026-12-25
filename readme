@@ -1,0 +1,176 @@
+# Console Text Editor in C
+
+A console-based text editor written in C with multi-level undo/redo. Text lines are stored in a **doubly linked list**, and undo/redo history is kept in two **dynamic array stacks**. The project is a practical demonstration of linked lists, stacks and dynamic memory management.
+
+## Features
+
+- Insert text at the cursor, and delete characters before it
+- Multi-level undo / redo (stack based)
+- Cursor navigation: up, down, left, right, line start/end, file start/end, goto
+- File operations: open, save, close
+- Find and replace (replace is undoable)
+- Copy, cut, paste and delete line
+- Real-time cursor position display
+- Interactive command-line interface
+- Dynamic memory management (checked allocations, everything freed on exit)
+
+## Requirements
+
+| Component | Version | Purpose |
+|-----------|---------|---------|
+| GCC (or any C99 compiler) | 4.8+ | Compile the source |
+| Linux / macOS / Unix shell | any | Run the program |
+
+No external libraries are needed.
+
+## Project Structure
+
+```
+TextEditor/
+├── text_editor.c       # main(), menu, command parsing, main loop
+├── text_editor.h       # core structs (Node, Action, stack, TextEditor) + prototypes
+├── text_ops.h          # editor setup/cleanup, cursor movement, insert/delete,
+│                       #   copy/cut/paste, delete line
+├── undo_redo.h         # dynamic array stack, undo and redo logic
+├── file_ops.h          # openFile, saveFile, closeFile
+├── display_search.h    # displayText, showCursorPosition, findText, replaceText
+└── README.md
+```
+
+> **Note:** the headers contain function definitions, so the project is a single translation unit. Compile **only** `text_editor.c`.
+
+## Build and Run
+
+```bash
+gcc -o text_editor text_editor.c -std=c99 -Wall -Wextra
+./text_editor
+```
+
+Optional debug build with memory/UB checking:
+
+```bash
+gcc -g -fsanitize=address,undefined -o text_editor text_editor.c -std=c99 -Wall -Wextra
+```
+
+## Commands
+
+| Command | Description |
+|---------|-------------|
+| `insert <text>` | Insert text at the cursor. Write `\n` inside the text for a line break |
+| `newline` | Insert a line break at the cursor |
+| `delete <n>` | Delete `n` characters **before** the cursor (backspace style) |
+| `delline` | Delete the current line |
+| `copy` | Copy the current line to the clipboard |
+| `cut` | Copy the current line, then delete it |
+| `paste` | Insert clipboard contents at the cursor |
+| `undo` / `redo` | Undo / redo the last operation (unlimited depth) |
+| `up` `down` `left` `right` | Move the cursor |
+| `home` / `end` | Start / end of the current line |
+| `top` / `bottom` | Start / end of the file |
+| `goto <line> [col]` | Jump to a position (lines are 1-based, columns 0-based) |
+| `find <text>` | List every match with line and column |
+| `replace <old> <new>` | Replace all matches. Use `"quotes"` for text with spaces |
+| `open <file>` | Load a file (refused if there are unsaved changes) |
+| `save [file]` | Save to the given name, or to the current file |
+| `close` / `close!` | Close the document / discard unsaved changes and close |
+| `print` | Show the document with a caret under the cursor |
+| `pos` | Show the cursor position |
+| `help` | Show the command list |
+| `exit` / `exit!` | Quit / quit and discard unsaved changes |
+
+## Sample Session
+
+```
+Enter command: insert Hello World
+OK: Text inserted successfully.
+
+Enter command: insert \nProgramming is fun!
+OK: Text inserted successfully.
+
+Enter command: delete 5
+OK: Deleted 5 characters successfully.
+
+Enter command: print
+-------------------------------------------------------
+ [untitled] *  (2 lines)
+-------------------------------------------------------
+   1 | Hello World
+   2 | Programming is
+     |               ^
+-------------------------------------------------------
+Cursor position: Line 2, Column 14
+
+Enter command: undo
+OK: Undo operation successful.
+
+Enter command: replace "Hello" Goodbye
+OK: Replaced 1 occurrence.
+
+Enter command: save notes.txt
+OK: File saved as 'notes.txt'. Saved 2 lines, 31 characters.
+```
+
+Error handling examples:
+
+```
+Enter command: delete 100
+Error: Cannot delete 100 characters. Only 15 characters available.
+
+Enter command: open nonexistent.txt
+Error: File 'nonexistent.txt' not found.
+
+Enter command: foo
+Error: Unknown command 'foo'.
+Type 'help' for available commands.
+```
+
+## How It Works
+
+### Text storage: doubly linked list
+Each node holds one line (without the `\n`). Splitting a line on insert and merging lines on delete are pointer updates, and moving the cursor up or down one line is O(1).
+
+### Undo / redo: dynamic array stacks
+Every edit records an `Action`:
+
+```c
+typedef struct {
+    char *operation;   // "insert" or "delete"
+    char *text;        // text involved ('\n' = line break)
+    int   cursorLine;  // where the operation began (0-based)
+    int   cursorPos;
+} Action;
+```
+
+- **New edit:** push on the undo stack and clear the redo stack.
+- **Undo:** pop from undo, apply the inverse (an insert is undone by deleting, a delete by re-inserting), push on redo.
+- **Redo:** pop from redo, re-apply, push on undo.
+
+The stacks start at capacity 8 and double when full.
+
+### Complexity
+
+| Operation | Time | Space |
+|-----------|------|-------|
+| Insert / delete text | O(n) in the length of the affected text | O(1) extra |
+| Cursor move (up/down/left/right) | O(1) | O(1) |
+| `goto` | O(lines) | O(1) |
+| Undo / redo (one step) | proportional to the text in that action | O(k), k = history size |
+| Find | O(n·m) | O(1) |
+| File I/O | O(n) | O(n) |
+
+## Design Notes and Limitations
+
+- A line break counts as **one character** for `delete` and undo, so deleting can merge lines.
+- `copy` / `cut` work on whole lines. `paste` inserts the text at the cursor position.
+- `replace` goes through the normal delete + insert path, so each match takes **two** undo steps.
+- The replacement text in `replace` cannot contain line breaks.
+- Lines are stored as plain C strings, so files containing NUL bytes are not supported.
+- Saving writes a `\n` after every line, including the last.
+
+## Ideas for Extension
+
+- Split into separate `.c` files with a Makefile
+- Case-insensitive search and whole-word replace
+- Character-range selection for copy/cut
+- Grouping a whole `replace` into a single undo step
+- Line wrapping and scrolling for large files
